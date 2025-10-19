@@ -1,0 +1,27 @@
+analyze_article:
+  description: >
+    Analyze the following article content and extract all unique English words.
+    For each word, determine its CEFR difficulty level (A1, A2, B1, B2, C1, or C2).
+    
+    Article content:
+    {article_content}
+    
+    Guidelines:
+    - Extract only meaningful words (exclude numbers, special characters, URLs)
+    - Convert all words to lowercase
+    - Remove duplicates - each word should appear only once
+    - Classify each word according to CEFR levels:
+      * A1: Basic everyday words (e.g., "hello", "yes", "name")
+      * A2: Elementary words (e.g., "weather", "hobby", "shopping")
+      * B1: Intermediate words (e.g., "although", "environment", "despite")
+      * B2: Upper-intermediate words (e.g., "comprehensive", "facilitate", "notion")
+      * C1: Advanced words (e.g., "ambiguous", "scrutinize", "eloquent")
+      * C2: Mastery level words (e.g., "quintessential", "juxtapose", "ubiquitous")
+    - Skip common stop words like "the", "a", "an", "and", "or", "but"
+    
+  expected_output: >
+    A valid JSON object with a "words" array containing objects with "word" and "level" fields.
+    Format: {"words": [{"word": "example", "level": "B1"}, {"word": "analyze", "level": "B2"}]}
+    Return ONLY the JSON object, no additional text.
+  agent: article_analyzer
+

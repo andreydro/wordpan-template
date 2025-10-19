@@ -3,13 +3,19 @@ import os
 import warnings
 from functools import wraps
 from typing import Optional
+import json
+import re
 
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from supabase import create_client, Client
+import requests
+from bs4 import BeautifulSoup
 
 from crews.random_phrase_crew.crew import RandomPhraseCrew
 from crews.random_phrase_crew.schemas import PhraseOutput
+from crews.article_analysis_crew.crew import ArticleAnalysisCrew
+from crews.translation_crew.crew import TranslationCrew
 
 from lib.tracer import traceable
 
@@ -92,13 +98,14 @@ async def get_user_context(user_id: str) -> Optional[str]:
 
 
 @traceable
-async def generate_random_phrase(words: list[str], user_context: str) -> PhraseOutput:
+async def generate_random_phrase(words: list[str], user_context: str, model: str = "llama-3.3") -> PhraseOutput:
     """
     Generate a random phrase using the RandomPhraseCrew.
 
     Args:
         words: List of words to use in the phrase
         user_context: User context to personalize the phrase
+        model: The AI model to use (gpt-4, gpt-4o, or llama-3.3)
 
     Returns:
         PhraseOutput with phrase and words used
@@ -108,6 +115,9 @@ async def generate_random_phrase(words: list[str], user_context: str) -> PhraseO
         'user_context': jsonify(user_context).get_data(as_text=True)
     }
 
+    # Note: RandomPhraseCrew uses @CrewBase which doesn't support dynamic model yet
+    # For now, it will use the default model. To support model selection,
+    # RandomPhraseCrew would need to be refactored
     result = await RandomPhraseCrew().crew().kickoff_async(inputs=inputs)
 
     # CrewAI returns a result with a .pydantic attribute containing the Pydantic model
@@ -132,7 +142,8 @@ async def get_random_phrase():
 
     Request body:
         {
-            "words": ["word1", "word2", ...]
+            "words": ["word1", "word2", ...],
+            "model": "gpt-4" | "gpt-4o" | "llama-3.3" (optional, defaults to llama-3.3)
         }
 
     Headers:
@@ -152,6 +163,11 @@ async def get_random_phrase():
             return jsonify({"error": "Request body must include 'words' array"}), 400
 
         words = data.get("words", [])
+        model = data.get("model", "llama-3.3")
+
+        # Validate model
+        if model not in ["gpt-4", "gpt-4o", "llama-3.3"]:
+            return jsonify({"error": "Invalid model. Must be one of: gpt-4, gpt-4o, llama-3.3"}), 400
 
         if not isinstance(words, list) or len(words) == 0:
             return jsonify({"error": "'words' must be a non-empty array"}), 400
@@ -161,10 +177,289 @@ async def get_random_phrase():
         user_context = await get_user_context(user_id)
 
         # Generate the phrase
-        result = await generate_random_phrase(words, user_context or "")
+        result = await generate_random_phrase(words, user_context or "", model)
 
         return jsonify(result.model_dump()), 200
 
+    except Exception as e:
+        return jsonify({"error": f"An error occurred: {str(e)}"}), 500
+
+
+def fetch_article_content(url: str) -> str:
+    """
+    Fetch and extract text content from a given URL.
+    
+    Args:
+        url: The URL of the article to fetch
+    
+    Returns:
+        Extracted text content from the article
+    """
+    try:
+        # Add headers to avoid being blocked by some websites
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
+        
+        response = requests.get(url, headers=headers, timeout=10)
+        response.raise_for_status()
+        
+        # Parse HTML
+        soup = BeautifulSoup(response.content, 'html.parser')
+        
+        # Remove script and style elements
+        for script in soup(["script", "style", "nav", "header", "footer", "aside"]):
+            script.decompose()
+        
+        # Get text content
+        text = soup.get_text()
+        
+        # Clean up whitespace
+        lines = (line.strip() for line in text.splitlines())
+        chunks = (phrase.strip() for line in lines for phrase in line.split("  "))
+        text = ' '.join(chunk for chunk in chunks if chunk)
+        
+        return text
+    except Exception as e:
+        raise Exception(f"Failed to fetch article: {str(e)}")
+
+
+@traceable
+async def analyze_article_words(article_content: str, model: str = "llama-3.3") -> dict:
+    """
+    Analyze article content and extract words with CEFR levels.
+    
+    Args:
+        article_content: The text content of the article
+        model: The AI model to use (gpt-4, gpt-4o, or llama-3.3)
+    
+    Returns:
+        Dictionary with analyzed words and their levels
+    """
+    inputs = {
+        'article_content': article_content
+    }
+    
+    crew = ArticleAnalysisCrew(model=model)
+    result = crew.run(inputs=inputs)
+    
+    # Parse the result - CrewAI returns raw text
+    result_text = str(result)
+    
+    # Try to extract JSON from the result
+    try:
+        # Find JSON in the response
+        json_match = re.search(r'\{.*\}', result_text, re.DOTALL)
+        if json_match:
+            json_str = json_match.group(0)
+            parsed_result = json.loads(json_str)
+            return parsed_result
+        else:
+            # If no JSON found, return empty result
+            return {"words": []}
+    except json.JSONDecodeError:
+        return {"words": []}
+
+
+@app.route("/api/analyze-article", methods=["POST"])
+@require_auth
+async def analyze_article():
+    """
+    Analyze an article from a URL and extract unique words with CEFR levels.
+    
+    Request body:
+        {
+            "url": "https://example.com/article",
+            "model": "gpt-4" | "gpt-4o" | "llama-3.3" (optional, defaults to llama-3.3)
+        }
+    
+    Headers:
+        Authorization: Bearer <jwt_token>
+    
+    Response:
+        {
+            "words": [
+                {"word": "example", "level": "B1"},
+                {"word": "analyze", "level": "B2"}
+            ]
+        }
+    """
+    try:
+        data = request.get_json()
+        
+        if not data or "url" not in data:
+            return jsonify({"error": "Request body must include 'url' field"}), 400
+        
+        url = data.get("url", "")
+        model = data.get("model", "llama-3.3")
+        
+        # Validate model
+        if model not in ["gpt-4", "gpt-4o", "llama-3.3"]:
+            return jsonify({"error": "Invalid model. Must be one of: gpt-4, gpt-4o, llama-3.3"}), 400
+        
+        if not url or not url.startswith(("http://", "https://")):
+            return jsonify({"error": "Invalid URL format"}), 400
+        
+        # Fetch article content
+        article_content = fetch_article_content(url)
+        
+        if not article_content:
+            return jsonify({"error": "No content could be extracted from the article"}), 400
+        
+        # Analyze the article with selected model
+        result = await analyze_article_words(article_content, model)
+        
+        return jsonify(result), 200
+        
+    except Exception as e:
+        return jsonify({"error": f"An error occurred: {str(e)}"}), 500
+
+
+@traceable
+async def translate_words(words: list[str], model: str = "llama-3.3") -> dict:
+    """
+    Translate English words to Polish using AI.
+    
+    Args:
+        words: List of English words to translate
+        model: The AI model to use
+    
+    Returns:
+        Dictionary with translations
+    """
+    # Format words as a comma-separated list
+    words_str = ", ".join(words)
+    
+    inputs = {
+        'words': words_str
+    }
+    
+    crew = TranslationCrew(model=model)
+    result = crew.run(inputs=inputs)
+    
+    # Parse the result
+    result_text = str(result)
+    
+    # Try to extract JSON from the result
+    try:
+        json_match = re.search(r'\{.*\}', result_text, re.DOTALL)
+        if json_match:
+            json_str = json_match.group(0)
+            parsed_result = json.loads(json_str)
+            return parsed_result
+        else:
+            return {"translations": []}
+    except json.JSONDecodeError:
+        return {"translations": []}
+
+
+@app.route("/api/save-words", methods=["POST"])
+@require_auth
+async def save_words():
+    """
+    Save analyzed words to the database with Polish translations.
+    
+    Request body:
+        {
+            "words": [
+                {"word": "example", "level": "B1"},
+                {"word": "analyze", "level": "B2"}
+            ],
+            "model": "gpt-4" | "gpt-4o" | "llama-3.3" (optional, defaults to llama-3.3)
+        }
+    
+    Headers:
+        Authorization: Bearer <jwt_token>
+    
+    Response:
+        {
+            "success": true,
+            "saved_count": 10,
+            "skipped_count": 2,
+            "message": "Successfully saved 10 words"
+        }
+    """
+    try:
+        data = request.get_json()
+        
+        if not data or "words" not in data:
+            return jsonify({"error": "Request body must include 'words' array"}), 400
+        
+        words_data = data.get("words", [])
+        model = data.get("model", "llama-3.3")
+        
+        if not isinstance(words_data, list) or len(words_data) == 0:
+            return jsonify({"error": "'words' must be a non-empty array"}), 400
+        
+        # Validate model
+        if model not in ["gpt-4", "gpt-4o", "llama-3.3"]:
+            return jsonify({"error": "Invalid model. Must be one of: gpt-4, gpt-4o, llama-3.3"}), 400
+        
+        # Extract English words for translation
+        english_words = [w["word"] for w in words_data]
+        
+        # Translate words to Polish
+        translation_result = await translate_words(english_words, model)
+        translations = translation_result.get("translations", [])
+        
+        # Create a mapping of English to Polish
+        translation_map = {t["english"]: t["polish"] for t in translations}
+        
+        # Save words to database
+        saved_count = 0
+        skipped_count = 0
+        
+        for word_item in words_data:
+            word_english = word_item["word"]
+            level = word_item["level"]
+            word_polish = translation_map.get(word_english, "")
+            
+            # Skip if no translation found
+            if not word_polish:
+                skipped_count += 1
+                continue
+            
+            try:
+                # Check if word already exists
+                existing = supabase.table("words")\
+                    .select("id")\
+                    .eq("word_original", word_english)\
+                    .execute()
+                
+                if existing.data and len(existing.data) > 0:
+                    # Update existing word
+                    supabase.table("words")\
+                        .update({
+                            "word_translation": word_polish,
+                            "level": level
+                        })\
+                        .eq("word_original", word_english)\
+                        .execute()
+                else:
+                    # Insert new word
+                    supabase.table("words")\
+                        .insert({
+                            "word_original": word_english,
+                            "lang_original": "en",
+                            "word_translation": word_polish,
+                            "lang_translation": "pl",
+                            "level": level
+                        })\
+                        .execute()
+                
+                saved_count += 1
+            except Exception as e:
+                print(f"Error saving word '{word_english}': {e}")
+                skipped_count += 1
+                continue
+        
+        return jsonify({
+            "success": True,
+            "saved_count": saved_count,
+            "skipped_count": skipped_count,
+            "message": f"Successfully saved {saved_count} words"
+        }), 200
+        
     except Exception as e:
         return jsonify({"error": f"An error occurred: {str(e)}"}), 500
 

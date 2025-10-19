@@ -9,6 +9,16 @@ import {
 } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+
+const LEVEL_COLORS: Record<string, string> = {
+  A1: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
+  A2: 'bg-green-200 text-green-900 dark:bg-green-800 dark:text-green-100',
+  B1: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
+  B2: 'bg-blue-200 text-blue-900 dark:bg-blue-800 dark:text-blue-100',
+  C1: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
+  C2: 'bg-purple-200 text-purple-900 dark:bg-purple-800 dark:text-purple-100',
+}
 
 export default function WordsPage() {
   const {
@@ -56,7 +66,9 @@ export default function WordsPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-[100px]">ID</TableHead>
-                      <TableHead>Word</TableHead>
+                      <TableHead>Original ({words[0]?.lang_original || 'en'})</TableHead>
+                      <TableHead>Translation ({words[0]?.lang_translation || 'pl'})</TableHead>
+                      <TableHead className="w-[80px]">Level</TableHead>
                       <TableHead className="text-right">Created At</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -66,7 +78,19 @@ export default function WordsPage() {
                         <TableCell className="font-mono text-xs">
                           {word.id.slice(0, 8)}...
                         </TableCell>
-                        <TableCell className="font-medium">{word.word}</TableCell>
+                        <TableCell className="font-medium">{word.word_original}</TableCell>
+                        <TableCell className="font-medium">
+                          {word.word_translation || <span className="text-muted-foreground italic">Not translated</span>}
+                        </TableCell>
+                        <TableCell>
+                          {word.level ? (
+                            <Badge className={LEVEL_COLORS[word.level.toUpperCase()]}>
+                              {word.level.toUpperCase()}
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground italic text-sm">-</span>
+                          )}
+                        </TableCell>
                         <TableCell className="text-right text-muted-foreground">
                           {formatDate(word.created_at)}
                         </TableCell>

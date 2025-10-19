@@ -1,16 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRandomPhrase } from '@/hooks/use-random-phrase'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ModelSelector, type ModelType } from '@/components/model-selector'
 
 export default function RandomPhrasePage() {
+  const [selectedModel, setSelectedModel] = useState<ModelType>('llama-3.3')
   const { phrase, words, loading, error, generatePhrase } = useRandomPhrase()
 
   // Generate initial phrase on component mount
   useEffect(() => {
-    generatePhrase()
+    generatePhrase(selectedModel)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -24,6 +26,15 @@ export default function RandomPhrasePage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            {/* Model Selector */}
+            <div>
+              <ModelSelector
+                value={selectedModel}
+                onChange={setSelectedModel}
+                disabled={loading}
+              />
+            </div>
+
             {/* Random Words Section */}
             <div>
               <h3 className="text-sm font-medium mb-3">Selected Words:</h3>
@@ -37,7 +48,7 @@ export default function RandomPhrasePage() {
                 ) : (
                   words.map((word) => (
                     <Badge key={word.id} variant="secondary" className="text-base px-3 py-1">
-                      {word.word}
+                      {word.word_original}
                     </Badge>
                   ))
                 )}
@@ -73,7 +84,7 @@ export default function RandomPhrasePage() {
             <div className="flex justify-center pt-4">
               <Button
                 size="lg"
-                onClick={generatePhrase}
+                onClick={() => generatePhrase(selectedModel)}
                 disabled={loading}
               >
                 {loading ? 'Generating...' : 'Generate New Phrase'}

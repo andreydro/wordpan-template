@@ -10,7 +10,7 @@ export interface UseRandomPhraseReturn {
   words: Word[]
   loading: boolean
   error: Error | null
-  generatePhrase: () => Promise<void>
+  generatePhrase: (model?: string) => Promise<void>
 }
 
 /**
@@ -22,7 +22,7 @@ export function useRandomPhrase(): UseRandomPhraseReturn {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
-  const generatePhrase = useCallback(async () => {
+  const generatePhrase = useCallback(async (model: string = 'llama-3.3') => {
     try {
       setLoading(true)
       setError(null)
@@ -49,9 +49,9 @@ export function useRandomPhrase(): UseRandomPhraseReturn {
 
       setWords(selectedWords)
 
-      // Generate phrase using the AI service
-      const wordStrings = selectedWords.map(w => w.word)
-      const response: RandomPhraseResponse = await generateRandomPhrase(wordStrings)
+      // Generate phrase using the AI service with selected model
+      const wordStrings = selectedWords.map(w => w.word_original)
+      const response: RandomPhraseResponse = await generateRandomPhrase(wordStrings, model)
 
       setPhrase(response.phrase)
 

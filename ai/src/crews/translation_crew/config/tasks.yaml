@@ -1,0 +1,20 @@
+translate_words:
+  description: >
+    Translate the following English words to Polish. Provide accurate, natural translations
+    that represent the most common usage of each word.
+    
+    Words to translate:
+    {words}
+    
+    Guidelines:
+    - Provide the most common Polish translation for each word
+    - Consider context and natural usage
+    - For words with multiple meanings, use the most common one
+    - Keep translations concise (single word or short phrase if needed)
+    
+  expected_output: >
+    A valid JSON object with a "translations" array containing objects with "english" and "polish" fields.
+    Format: {"translations": [{"english": "hello", "polish": "cześć"}, {"english": "world", "polish": "świat"}]}
+    Return ONLY the JSON object, no additional text.
+  agent: translator
+

@@ -16,17 +16,28 @@ export interface Database {
       words: {
         Row: {
           id: string
-          word: string
+          word_original: string
+          lang_original: string
+          word_translation: string | null
+          lang_translation: string
+          level: string | null
           created_at: string
         }
         Insert: {
           id?: string
-          word: string
+          word_original: string
+          lang_original?: string
+          word_translation?: string | null
+          lang_translation?: string
+          level?: string | null
           created_at?: string
         }
         Update: {
           id?: string
-          word?: string
+          word_original?: string
+          lang_original?: string
+          word_translation?: string | null
+          lang_translation?: string
           created_at?: string
         }
       }

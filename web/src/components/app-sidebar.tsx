@@ -4,6 +4,8 @@ import {
   IconDatabase,
   IconInnerShadowTop,
   IconSparkles,
+  IconCards,
+  IconAnalyze,
 } from "@tabler/icons-react"
 
 import { NavDocuments } from "@/components/nav-documents"
@@ -43,6 +45,16 @@ const data = {
       name: "Random Phrase",
       url: "/random-phrase",
       icon: IconSparkles,
+    },
+    {
+      name: "Flashcards",
+      url: "/flashcards",
+      icon: IconCards,
+    },
+    {
+      name: "Articles Analysis",
+      url: "/articles-analysis",
+      icon: IconAnalyze,
     },
   ],
 }
